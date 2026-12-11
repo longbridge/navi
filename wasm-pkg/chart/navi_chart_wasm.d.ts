@@ -1,11 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
- * Module entry point: route Rust panics through `console.error` with a
- * readable message and source location instead of a bare wasm `unreachable`.
- */
-export function start(): void;
-/**
  * Returns a JS object representing the built-in dark theme.
  *
  * Use this as the `theme` argument to `new Chart(...)` or `chart.setTheme()`.
@@ -17,6 +12,11 @@ export function darkTheme(): any;
  * Use this as the `theme` argument to `new Chart(...)` or `chart.setTheme()`.
  */
 export function lightTheme(): any;
+/**
+ * Module entry point: route Rust panics through `console.error` with a
+ * readable message and source location instead of a bare wasm `unreachable`.
+ */
+export function start(): void;
 /**
  * The `ReadableStreamType` enum.
  *
@@ -100,16 +100,48 @@ export type TickItem =
  */
 export type AuxValue = number | boolean | string | null;
 
+/** A calendar day, `"YYYY-MM-DD"`: an ex-date, a trading day. */
+export type IsoDate = string;
+
 /**
- * Item yielded by auxiliary data streams (currency rates, financials,
- * earnings, dividends, economic data, splits, custom data).
+ * Item yielded by auxiliary data streams. `Time` is when a point takes
+ * effect: `number`, a moment in epoch milliseconds, for the timed streams
+ * (currency rates, financials, earnings, economic data, custom data), or
+ * {@link IsoDate}, a day compared with each bar's trading day, for the dated
+ * ones (dividends, splits).
  *
  * Follows the same boundary-marker stream protocol as
  * {@link CandlestickItem}.
  */
-export type AuxDataItem =
-  | { type: "data"; /** Epoch milliseconds. */ time: number; value: AuxValue }
+export type AuxDataItem<Time extends number | IsoDate> =
+  | { type: "data"; time: Time; value: AuxValue }
   | { type: "historyEnd" };
+
+/**
+ * A symbol's adjustment factors from an ex-date on. Both are cumulative and
+ * never revised: as your vendor publishes them.
+ */
+export interface AdjustmentPoint {
+  /** The ex-date. */
+  time: IsoDate;
+  /**
+   * The cumulative backward price factor: an unadjusted price times it is the
+   * backward-adjusted price.
+   */
+  price: number;
+  /**
+   * The cumulative share factor: the product of every automatic change in a
+   * holder's share count — splits, reverse splits, bonus shares.
+   */
+  shares: number;
+}
+
+/**
+ * Item yielded by {@link DataProvider.adjustments}: every point up to now, the
+ * one in effect at the first bar included, then `"historyEnd"`, then a point
+ * for each ex-date reached while the stream is open.
+ */
+export type AdjustmentItem = { point: AdjustmentPoint } | "historyEnd";
 
 
 
@@ -152,8 +184,8 @@ export interface PartialSymbolInfo {
   pointValue?: number;
   /** Currency of the symbol's prices. */
   currency?: Currency;
-  /** ISO 8601 expiration date for futures contracts. */
-  expirationDate?: string;
+  /** The last day of the current futures contract. */
+  expirationDate?: IsoDate;
   /** Ticker of the current front-month contract. */
   currentContract?: string;
   /** Base currency for forex / crypto pairs. */
@@ -171,12 +203,12 @@ export interface PartialSymbolInfo {
   recommendationsHold?: number;
   recommendationsSell?: number;
   recommendationsSellStrong?: number;
-  /** ISO 8601 date of the latest analyst recommendations. */
-  recommendationsDate?: string;
+  /** The day of the latest analyst recommendations. */
+  recommendationsDate?: IsoDate;
   recommendationsTotal?: number;
   targetPriceAverage?: number;
-  /** ISO 8601 date of the latest price target. */
-  targetPriceDate?: string;
+  /** The day of the latest price target. */
+  targetPriceDate?: IsoDate;
   targetPriceEstimates?: number;
   targetPriceHigh?: number;
   targetPriceLow?: number;
@@ -593,10 +625,15 @@ export interface TaggedScriptEvent {
  *   terminates.
  * - `{ type: "calendar", exceptions }` — the main symbol's trading-calendar
  *   exceptions, replacing whatever was sent before.
+ * - `{ type: "rebuild" }` — the history is sent again, adjusted to the
+ *   symbol's latest adjustment factors: everything sent before it, bars and
+ *   script outputs alike, is replaced by what follows, through the next
+ *   `historyEnd`.
  */
 export type ChartStreamEvent =
   | ({ type: "bar" } & Candlestick)
   | { type: "historyEnd" }
+  | { type: "rebuild" }
   | ({ type: "script" } & TaggedScriptEvent)
   | { type: "error"; error: ScriptError }
   | { type: "calendar"; exceptions: CalendarException[] }
@@ -636,10 +673,17 @@ export interface ScriptDescriptor {
  * Request object passed to {@link ChartProvider.chartStream}.
  *
  * The symbol and timeframe are arguments of that call rather than fields here.
- * Every field below is required except `currency`.
+ * Every field below is required except `currency` and `adjustment`.
  */
 export interface ChartStreamRequest {
   scripts: ScriptDescriptor[];
+  /**
+   * How the chart's bars are adjusted, for every script on it: `"none"` as
+   * they traded (the default), `"splits"` for share-count changes, `"all"`
+   * for dividends and every other price-moving action as well. The engine
+   * adjusts, from your `DataProvider.adjustments`; without it nothing is.
+   */
+  adjustment?: "none" | "splits" | "all";
   /**
    * Quote the chart in this currency instead of the symbol's own; omit to
    * leave it as quoted.
@@ -751,8 +795,9 @@ export type RequiredHistory =
 export type SeriesRole = "main" | "secondary";
 
 /**
- * Adjustments to apply to the returned bars — dividend and split handling,
- * session filtering. Opaque here; pass it to whatever fetches the data.
+ * How to fetch the returned bars — session filtering, futures back-adjustment
+ * and settlement. Opaque here; pass it to whatever fetches the data. Bars are
+ * always returned unadjusted for splits and dividends: the engine adjusts them.
  */
 export type DataModifier = Record<string, unknown>;
 
@@ -814,25 +859,33 @@ export interface DataProvider {
   ): AsyncIterable<TickItem>;
 
   /** Stream historical exchange rate data for `from → to` currency conversion. */
-  currencyRate?(from: Currency, to: Currency, asOf: number): AsyncIterable<AuxDataItem>;
+  currencyRate?(from: Currency, to: Currency, asOf: number): AsyncIterable<AuxDataItem<number>>;
 
   /** Stream financial report data points (revenue, EPS, …). */
-  financial?(symbol: string, financialId: string, period: string, currency: Currency | null, asOf: number): AsyncIterable<AuxDataItem>;
+  financial?(symbol: string, financialId: string, period: string, currency: Currency | null, asOf: number): AsyncIterable<AuxDataItem<number>>;
 
   /** Stream earnings data points. */
-  earnings?(symbol: string, field: EarningsField, currency: Currency | null, asOf: number): AsyncIterable<AuxDataItem>;
+  earnings?(symbol: string, field: EarningsField, currency: Currency | null, asOf: number): AsyncIterable<AuxDataItem<number>>;
 
   /** Stream dividend data points. */
-  dividends?(symbol: string, field: DividendsField, currency: Currency | null, asOf: number): AsyncIterable<AuxDataItem>;
+  dividends?(symbol: string, field: DividendsField, currency: Currency | null, asOf: IsoDate): AsyncIterable<AuxDataItem<IsoDate>>;
 
   /** Stream macroeconomic data points for `countryCode`. */
-  economic?(countryCode: string, field: string, asOf: number): AsyncIterable<AuxDataItem>;
+  economic?(countryCode: string, field: string, asOf: number): AsyncIterable<AuxDataItem<number>>;
 
   /** Stream stock split data points. */
-  splits?(symbol: string, field: SplitsField, asOf: number): AsyncIterable<AuxDataItem>;
+  splits?(symbol: string, field: SplitsField, asOf: IsoDate): AsyncIterable<AuxDataItem<IsoDate>>;
 
   /** Stream custom data identified by `fn` and `args`. */
-  data?(fn: string, args: DataArgs, asOf: number): AsyncIterable<AuxDataItem>;
+  data?(fn: string, args: DataArgs, asOf: number): AsyncIterable<AuxDataItem<number>>;
+
+  /**
+   * Stream the symbol's adjustment factors, which the engine adjusts bars
+   * from when a chart or a script asks for adjusted bars. Asked for only
+   * then. If omitted, nothing is adjusted. `dividends` and `splits` are the
+   * script's own series and adjust nothing.
+   */
+  adjustments?(symbol: string): AsyncIterable<AdjustmentItem>;
 }
 
 /**
@@ -1759,17 +1812,6 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
-  readonly __wbg_imageregistry_free: (a: number, b: number) => void;
-  readonly imageregistry_add: (a: number, b: number, c: any) => void;
-  readonly imageregistry_remove: (a: number, b: number) => void;
-  readonly __wbg_localcharthandle_free: (a: number, b: number) => void;
-  readonly __wbg_localchartprovider_free: (a: number, b: number) => void;
-  readonly localcharthandle_addScript: (a: number, b: any) => [number, number, number];
-  readonly localcharthandle_extendHistory: (a: number, b: number) => number;
-  readonly localcharthandle_removeScript: (a: number, b: number) => void;
-  readonly localchartprovider_chartStream: (a: number, b: number, c: number, d: number, e: number, f: any) => [number, number, number];
-  readonly localchartprovider_new: (a: any, b: number) => number;
-  readonly start: () => void;
   readonly __wbg_chart_free: (a: number, b: number) => void;
   readonly chart_activeTool: (a: number) => [number, number];
   readonly chart_addAnnotation: (a: number, b: any) => [number, number];
@@ -1902,6 +1944,17 @@ export interface InitOutput {
   readonly chart_yAxisMode: (a: number) => number;
   readonly darkTheme: () => any;
   readonly lightTheme: () => any;
+  readonly __wbg_localcharthandle_free: (a: number, b: number) => void;
+  readonly __wbg_localchartprovider_free: (a: number, b: number) => void;
+  readonly localcharthandle_addScript: (a: number, b: any) => [number, number, number];
+  readonly localcharthandle_extendHistory: (a: number, b: number) => number;
+  readonly localcharthandle_removeScript: (a: number, b: number) => void;
+  readonly localchartprovider_chartStream: (a: number, b: number, c: number, d: number, e: number, f: any) => [number, number, number];
+  readonly localchartprovider_new: (a: any, b: number) => number;
+  readonly start: () => void;
+  readonly __wbg_imageregistry_free: (a: number, b: number) => void;
+  readonly imageregistry_add: (a: number, b: number, c: any) => void;
+  readonly imageregistry_remove: (a: number, b: number) => void;
   readonly __wbg_intounderlyingbytesource_free: (a: number, b: number) => void;
   readonly __wbg_intounderlyingsource_free: (a: number, b: number) => void;
   readonly intounderlyingbytesource_autoAllocateChunkSize: (a: number) => number;
@@ -1915,9 +1968,9 @@ export interface InitOutput {
   readonly intounderlyingsink_abort: (a: number, b: any) => any;
   readonly intounderlyingsink_close: (a: number) => any;
   readonly intounderlyingsink_write: (a: number, b: any) => any;
-  readonly wasm_bindgen_134f77c538d4411a___convert__closures_____invoke___wasm_bindgen_134f77c538d4411a___JsValue_____: (a: number, b: number, c: any) => void;
-  readonly wasm_bindgen_134f77c538d4411a___closure__destroy___dyn_core_d941ad8722425d2e___ops__function__FnMut__wasm_bindgen_134f77c538d4411a___JsValue____Output_______: (a: number, b: number) => void;
-  readonly wasm_bindgen_134f77c538d4411a___convert__closures_____invoke___wasm_bindgen_134f77c538d4411a___JsValue__wasm_bindgen_134f77c538d4411a___JsValue_____: (a: number, b: number, c: any, d: any) => void;
+  readonly wasm_bindgen_2f1fb05fc699f8c9___convert__closures_____invoke___wasm_bindgen_2f1fb05fc699f8c9___JsValue_____: (a: number, b: number, c: any) => void;
+  readonly wasm_bindgen_2f1fb05fc699f8c9___closure__destroy___dyn_core_d941ad8722425d2e___ops__function__FnMut__wasm_bindgen_2f1fb05fc699f8c9___JsValue____Output_______: (a: number, b: number) => void;
+  readonly wasm_bindgen_2f1fb05fc699f8c9___convert__closures_____invoke___wasm_bindgen_2f1fb05fc699f8c9___JsValue__wasm_bindgen_2f1fb05fc699f8c9___JsValue_____: (a: number, b: number, c: any, d: any) => void;
   readonly __wbindgen_malloc: (a: number, b: number) => number;
   readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
   readonly __wbindgen_exn_store: (a: number) => void;
