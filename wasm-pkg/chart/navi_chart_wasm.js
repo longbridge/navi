@@ -2628,8 +2628,8 @@ function __wbg_get_imports() {
         const ret = arg0.writeText(getStringFromWasm0(arg1, arg2));
         return ret;
     };
-    imports.wbg.__wbindgen_cast_0f1dd31d12074c6b = function(arg0, arg1) {
-        // Cast intrinsic for `Closure(Closure { dtor_idx: 2378, function: Function { arguments: [Externref], shim_idx: 2379, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+    imports.wbg.__wbindgen_cast_2020a5bc0f0ff067 = function(arg0, arg1) {
+        // Cast intrinsic for `Closure(Closure { dtor_idx: 2387, function: Function { arguments: [Externref], shim_idx: 2388, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
         const ret = makeMutClosure(arg0, arg1, wasm.wasm_bindgen_2f1fb05fc699f8c9___closure__destroy___dyn_core_d941ad8722425d2e___ops__function__FnMut__wasm_bindgen_2f1fb05fc699f8c9___JsValue____Output_______, wasm_bindgen_2f1fb05fc699f8c9___convert__closures_____invoke___wasm_bindgen_2f1fb05fc699f8c9___JsValue_____);
         return ret;
     };

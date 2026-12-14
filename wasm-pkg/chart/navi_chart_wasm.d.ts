@@ -138,10 +138,12 @@ export interface AdjustmentPoint {
 
 /**
  * Item yielded by {@link DataProvider.adjustments}: every point up to now, the
- * one in effect at the first bar included, then `"historyEnd"`, then a point
- * for each ex-date reached while the stream is open.
+ * one in effect at the first bar included, then `historyEnd`, then a point for
+ * each ex-date reached while the stream is open.
  */
-export type AdjustmentItem = { point: AdjustmentPoint } | "historyEnd";
+export type AdjustmentItem =
+  | ({ type: "point" } & AdjustmentPoint)
+  | { type: "historyEnd" };
 
 
 
@@ -1944,6 +1946,9 @@ export interface InitOutput {
   readonly chart_yAxisMode: (a: number) => number;
   readonly darkTheme: () => any;
   readonly lightTheme: () => any;
+  readonly __wbg_imageregistry_free: (a: number, b: number) => void;
+  readonly imageregistry_add: (a: number, b: number, c: any) => void;
+  readonly imageregistry_remove: (a: number, b: number) => void;
   readonly __wbg_localcharthandle_free: (a: number, b: number) => void;
   readonly __wbg_localchartprovider_free: (a: number, b: number) => void;
   readonly localcharthandle_addScript: (a: number, b: any) => [number, number, number];
@@ -1952,9 +1957,6 @@ export interface InitOutput {
   readonly localchartprovider_chartStream: (a: number, b: number, c: number, d: number, e: number, f: any) => [number, number, number];
   readonly localchartprovider_new: (a: any, b: number) => number;
   readonly start: () => void;
-  readonly __wbg_imageregistry_free: (a: number, b: number) => void;
-  readonly imageregistry_add: (a: number, b: number, c: any) => void;
-  readonly imageregistry_remove: (a: number, b: number) => void;
   readonly __wbg_intounderlyingbytesource_free: (a: number, b: number) => void;
   readonly __wbg_intounderlyingsource_free: (a: number, b: number) => void;
   readonly intounderlyingbytesource_autoAllocateChunkSize: (a: number) => number;
