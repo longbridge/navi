@@ -584,6 +584,44 @@ Mean Deviation of the `source` series over the specified `length`.
 
 ---
 
+### dma {#dma}
+
+```navi
+dma(
+    source: series float,
+    fast_length: simple int,
+    slow_length: simple int,
+    smooth_length: simple int
+  )
+```
+
+Different of Moving Average (DMA), also known as the parallel line difference indicator.
+
+Measures the spread between a fast and a slow simple moving average, then smooths that spread with another simple moving average. The two lines are read like MACD: a `dif` crossing above `ama` is bullish, below is bearish. Formula: `dif = SMA(source, fast_length) - SMA(source, slow_length)`, `ama = SMA(dif, smooth_length)`.
+
+**Parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `source` | <code>series&nbsp;float</code> |  | The input series for the calculation. |
+| `fast_length` | <code>simple&nbsp;int</code> |  | The length for the fast SMA. |
+| `slow_length` | <code>simple&nbsp;int</code> |  | The length for the slow SMA. |
+| `smooth_length` | <code>simple&nbsp;int</code> |  | The length of the SMA applied to `dif`. |
+
+**Returns:** A tuple of `[dif, ama]` where ama = SMA(dif, smooth_length).
+
+**Examples**
+
+```navi
+let (dif, ama) = ta.dma(close, 10, 50, 10);
+plot(dif, title: "DIF", color: Color.BLUE);
+plot(ama, title: "AMA", color: Color.ORANGE);
+```
+
+**See Also:** <a class="stdlib-ref" data-key="ta::sma" href="/api/stdlib/ta/#sma">ta.sma</a>, <a class="stdlib-ref" data-key="ta::macd" href="/api/stdlib/ta/#macd">ta.macd</a>
+
+---
+
 ### dmi {#dmi}
 
 ```navi

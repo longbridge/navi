@@ -540,6 +540,42 @@ dev(source: series float, length: series int): series float
 
 ---
 
+### dma {#dma}
+
+```navi
+dma(
+    source: series float,
+    fast_length: simple int,
+    slow_length: simple int,
+    smooth_length: simple int
+  )
+```
+
+平行线差指标 (DMA)。
+
+**参数**
+
+| 名称 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `source` | <code>series&nbsp;float</code> |  | 用于计算的输入系列。 |
+| `fast_length` | <code>simple&nbsp;int</code> |  | 快速 SMA 的长度。 |
+| `slow_length` | <code>simple&nbsp;int</code> |  | 慢速 SMA 的长度。 |
+| `smooth_length` | <code>simple&nbsp;int</code> |  | 对 `dif` 再次平滑的 SMA 长度。 |
+
+**返回:** `[dif, ama]` 的元组，其中 ama = SMA(dif, smooth_length)。
+
+**示例**
+
+```navi
+let (dif, ama) = ta.dma(close, 10, 50, 10);
+plot(dif, title: "DIF", color: Color.BLUE);
+plot(ama, title: "AMA", color: Color.ORANGE);
+```
+
+**参见:** <a class="stdlib-ref" data-key="ta::sma" href="/zh-CN/api/stdlib/ta/#sma">ta.sma</a>, <a class="stdlib-ref" data-key="ta::macd" href="/zh-CN/api/stdlib/ta/#macd">ta.macd</a>
+
+---
+
 ### dmi {#dmi}
 
 ```navi
